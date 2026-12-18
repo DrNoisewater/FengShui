@@ -11,6 +11,10 @@ export const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 /* ---------- textures ---------- */
 export let maxAniso = 8;
+// detail: texture resolution multiplier and curve segment multiplier (set before building anything)
+export const detail = { tex: 1, seg: 1 };
+export function setDetail(tex, seg) { detail.tex = tex; detail.seg = seg; }
+const S = n => Math.max(6, Math.round(n * detail.seg));
 export const setAniso = a => { maxAniso = a; };
 function canvas(size) { const c = document.createElement('canvas'); c.width = c.height = size; return c; }
 function toTex(cv, color = true) {
@@ -34,10 +38,14 @@ function normalFrom(hc, strength = 2) {
 }
 // Build {map, normalMap, roughnessMap?} from draw callbacks. draw(gColor, gHeight, size)
 function texSet(size, draw, { normal = 2, rough = null } = {}) {
+  // draw at the base size, scaled up to the detail resolution (keeps the look, sharpens edges)
+  const base = size, k = Math.min(4096, size * detail.tex) / size; size = base * k;
   const c = canvas(size), h = canvas(size), r = rough ? canvas(size) : null;
-  const gh = h.getContext('2d'); gh.fillStyle = '#808080'; gh.fillRect(0, 0, size, size);
-  draw(c.getContext('2d'), gh, size, r && r.getContext('2d'));
-  const set = { map: toTex(c), normalMap: toTex(normalFrom(h, normal), false) };
+  const gc = c.getContext('2d'), gh = h.getContext('2d'), gr = r && r.getContext('2d');
+  for (const g of [gc, gh, gr]) if (g) g.setTransform(k, 0, 0, k, 0, 0);
+  gh.fillStyle = '#808080'; gh.fillRect(0, 0, base, base);
+  draw(gc, gh, base, gr);
+  const set = { map: toTex(c), normalMap: toTex(normalFrom(h, normal * k), false) };
   if (r) set.roughnessMap = toTex(r, false);
   return set;
 }
@@ -193,7 +201,11 @@ export function leather(c) {
   return MC[k] = new THREE.MeshPhysicalMaterial({ color: c, roughness: .55, normalMap: t.normalMap, normalScale: new THREE.Vector2(.5, .5), clearcoat: .2, clearcoatRoughness: .6 });
 }
 export function ceramic(c = 0xf7f6f2) { const k = key('cer', c); return MC[k] ||= new THREE.MeshPhysicalMaterial({ color: c, roughness: .15, clearcoat: 1, clearcoatRoughness: .08 }); }
-export function glass(tint = 0xdfeef4, op = .22) { const k = key('gl', tint, op); return MC[k] ||= new THREE.MeshPhysicalMaterial({ color: tint, roughness: .03, metalness: 0, transparent: true, opacity: op, envMapIntensity: 1.5, depthWrite: false, side: THREE.DoubleSide }); }
+export function glass(tint = 0xdfeef4, op = .22) {
+  const k = key('gl', tint, op); if (MC[k]) return MC[k];
+  const m = new THREE.MeshPhysicalMaterial({ color: tint, roughness: .03, metalness: 0, transparent: true, opacity: op, envMapIntensity: 1.5, depthWrite: false, side: THREE.DoubleSide, ior: 1.5 });
+  m.userData.glass = 1; return MC[k] = m;
+}
 export function mirror() { return MC.mirror ||= new THREE.MeshStandardMaterial({ color: 0xe8eef0, metalness: 1, roughness: .02, envMapIntensity: 1.4 }); }
 // Screen: dark glossy glass with a faint glow
 export function screen(glow = 0x14243a, i = .5) { const k = key('scr', glow, i); return MC[k] ||= new THREE.MeshPhysicalMaterial({ color: 0x05070a, roughness: .08, clearcoat: 1, emissive: glow, emissiveIntensity: i }); }
@@ -214,7 +226,7 @@ export function rbox(p, w, h, d, x, y, z, m, r = .04) {
   r = Math.min(r, w / 2 - .001, h / 2 - .001, d / 2 - .001);
   let geo;
   if (r <= .005) geo = GC.box ||= new THREE.BoxGeometry(1, 1, 1);
-  else { const k = key('rb', w.toFixed(3), h.toFixed(3), d.toFixed(3), r.toFixed(3)); geo = GC[k] ||= new RoundedBoxGeometry(w, h, d, 3, r); }
+  else { const k = key('rb', w.toFixed(3), h.toFixed(3), d.toFixed(3), r.toFixed(3)); geo = GC[k] ||= new RoundedBoxGeometry(w, h, d, detail.seg > 1 ? 4 : 3, r); }
   const mesh = shadow(new THREE.Mesh(geo, asMat(m)));
   if (r <= .005) mesh.scale.set(w, h, d);
   mesh.position.set(x, y + h / 2, z); p.add(mesh); return mesh;
@@ -222,25 +234,29 @@ export function rbox(p, w, h, d, x, y, z, m, r = .04) {
 // Sharp-edged box (cheap; for thin panels, shelves)
 export function box(p, w, h, d, x, y, z, m) { return rbox(p, w, h, d, x, y, z, m, 0); }
 export function cyl(p, rt, rb, h, x, y, z, m, seg = 32) {
+  seg = S(seg);
   const k = key('cy', rt, rb, h, seg); const geo = GC[k] ||= new THREE.CylinderGeometry(rt, rb, h, seg);
   const mesh = shadow(new THREE.Mesh(geo, asMat(m))); mesh.position.set(x, y + h / 2, z); p.add(mesh); return mesh;
 }
 // Sphere centred at (x,y,z)
 export function sph(p, r, x, y, z, m, seg = 24) {
+  seg = S(seg);
   const k = key('sp', r, seg); const geo = GC[k] ||= new THREE.SphereGeometry(r, seg, Math.max(8, seg * .7 | 0));
   const mesh = shadow(new THREE.Mesh(geo, asMat(m))); mesh.position.set(x, y, z); p.add(mesh); return mesh;
 }
 export function cone(p, r, h, x, y, z, m, seg = 32) {
+  seg = S(seg);
   const k = key('co', r, h, seg); const geo = GC[k] ||= new THREE.ConeGeometry(r, h, seg);
   const mesh = shadow(new THREE.Mesh(geo, asMat(m))); mesh.position.set(x, y + h / 2, z); p.add(mesh); return mesh;
 }
 // Torus lying flat (axis = Y) centred at (x,y,z)
 export function torus(p, R, r, x, y, z, m, arc = Math.PI * 2) {
-  const k = key('to', R, r, arc); const geo = GC[k] ||= new THREE.TorusGeometry(R, r, 12, 48, arc);
+  const k = key('to', R, r, arc); const geo = GC[k] ||= new THREE.TorusGeometry(R, r, S(12), S(48), arc);
   const mesh = shadow(new THREE.Mesh(geo, asMat(m))); mesh.rotation.x = Math.PI / 2; mesh.position.set(x, y, z); p.add(mesh); return mesh;
 }
 // Lathe: pts = [[radius, height], ...] from bottom up. y is the bottom.
 export function lathe(p, pts, x, y, z, m, seg = 40) {
+  seg = S(seg);
   const k = key('la', JSON.stringify(pts), seg);
   const geo = GC[k] ||= new THREE.LatheGeometry(pts.map(([r, h]) => new THREE.Vector2(r, h)), seg);
   const mesh = shadow(new THREE.Mesh(geo, asMat(m))); mesh.position.set(x, y, z); p.add(mesh); return mesh;
@@ -257,7 +273,16 @@ export function cushion(p, w, h, d, x, y, z, m) { return rbox(p, w, h, d, x, y, 
 export function glow(mesh, strength = 1.4) { mesh.userData.glow = strength; mesh.castShadow = false; return mesh; }
 // Leaf cluster (for plants): a squashed icosahedron, randomly rotated
 export function leaf(p, r, x, y, z, m) {
-  const geo = GC.leaf ||= new THREE.IcosahedronGeometry(1, 1);
+  const geo = GC.leaf ||= (() => {
+    // lumpy foliage clump: a subdivided icosahedron with layered noise, faceted for a leafy sparkle
+    const g = new THREE.IcosahedronGeometry(1, detail.seg > 1 ? 3 : 2), p = g.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      const n = Math.sin(v.x * 5.1 + v.y * 2.3) * Math.cos(v.z * 4.7 - v.x * 1.9) * .13 + Math.sin(v.y * 11 + v.z * 9) * .06 + Math.sin(v.x * 17 - v.z * 13) * .03;
+      v.multiplyScalar(1 + n); p.setXYZ(i, v.x, v.y, v.z);
+    }
+    g.computeVertexNormals(); return g;
+  })();
   const mesh = shadow(new THREE.Mesh(geo, asMat(m))); mesh.scale.set(r, r * .55, r * 1.3); mesh.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3); mesh.position.set(x, y, z); p.add(mesh); return mesh;
 }
 // A group helper: child group at (x,y,z) rotated ry

@@ -211,9 +211,10 @@ export function buildHouse(scene) {
   function tree(x, z, s = 1) {
     const g = sub(outdoor, x, -.6, z);
     cyl(g, .35 * s, .5 * s, 6 * s, 0, 0, 0, trunkM, 10);
-    for (let i = 0; i < 9; i++) { const a = rnd() * 6.28, r = rnd() * 2.6 * s; leaf(g, (2.2 + rnd() * 1.4) * s, Math.cos(a) * r, (6.5 + rnd() * 4) * s, Math.sin(a) * r, leafMs[i % 3]); }
+    for (let i = 0; i < 22; i++) { const a = rnd() * 6.28, r = Math.sqrt(rnd()) * 3.2 * s, y = (6 + rnd() * 5.5) * s; leaf(g, (1.3 + rnd() * 1.1) * s * (1.2 - (y / s - 6) / 11), Math.cos(a) * r, y, Math.sin(a) * r, leafMs[i % 3]); }
+    for (const [bx, bz] of [[1, .4], [-.8, .7], [.2, -1]]) tube(g, [[0, 4.5 * s, 0], [bx * 1.2 * s, 6.5 * s, bz * 1.2 * s], [bx * 2 * s, 8 * s, bz * 2 * s]], .12 * s, trunkM);
   }
-  function shrub(x, z, s = 1) { const g = sub(outdoor, x, -.6, z); for (let i = 0; i < 4; i++) leaf(g, (1 + rnd() * .5) * s, rnd() * 1.6 - .8, (.8 + rnd() * .5) * s, rnd() * 1.6 - .8, leafMs[i % 3]); }
+  function shrub(x, z, s = 1) { const g = sub(outdoor, x, -.6, z); for (let i = 0; i < 7; i++) leaf(g, (.7 + rnd() * .45) * s, rnd() * 1.8 - .9, (.7 + rnd() * .6) * s, rnd() * 1.8 - .9, leafMs[i % 3]); }
   for (const [x, z, s] of [[-14, 8, 1.3], [-12, 30, 1.1], [-16, 52, 1.4], [38, 6, 1.2], [40, 28, 1.5], [36, 56, 1.1], [4, -22, 1.2], [22, -20, 1.4], [-8, -14, 1], [33, -10, 1]]) tree(x, z, s);
   for (const [x, z] of [[1.5, -2], [13.2, -1.6], [17, -1.4], [24, -1.6], [27, 4], [27, 14], [27, 24], [27, 34], [-2, 10], [-2, 24], [-2, 36], [23.5, 43.5]]) shrub(x, z);
   // fence around the patio

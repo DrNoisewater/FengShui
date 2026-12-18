@@ -8,7 +8,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { setSeed, setAniso } from './kit.js';
+import { setSeed, setAniso, setDetail } from './kit.js';
 import { buildHouse, ROOMS, H, LOW } from './house.js';
 import { T, CATS } from './catalog.js';
 import { LAYOUTS } from './layouts.js';
@@ -36,12 +36,26 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 const envTex = pmrem.fromScene(new RoomEnvironment(), .04).texture;
 scene.environment = envTex;
 
-function skyTex(top, mid, bot) {
-  const cv = document.createElement('canvas'); cv.width = 4; cv.height = 512; const g = cv.getContext('2d');
-  const gr = g.createLinearGradient(0, 0, 0, 512); gr.addColorStop(0, top); gr.addColorStop(.55, mid); gr.addColorStop(1, bot);
-  g.fillStyle = gr; g.fillRect(0, 0, 4, 512); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+// Equirectangular sky (a dome for the background and the light source for photo mode).
+// stops: [v, colour] from zenith (0) through the horizon (.5) to nadir (1)
+function skyTex(stops) {
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 512; const g = cv.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 512); for (const [v, c] of stops) gr.addColorStop(v, c);
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 512);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping; return t;
 }
-const SKY = { day: skyTex('#8fb7d8', '#d4e3ea', '#eef0ea'), night: skyTex('#05070f', '#111a2c', '#1d2536') };
+// float copy of a sky texture: the path tracer needs raw data to importance-sample the sky
+function skyData(t) {
+  const cv = t.image, w = cv.width, h = cv.height, px = cv.getContext('2d').getImageData(0, 0, w, h).data;
+  const f = new Float32Array(w * h * 4), lin = v => { v /= 255; return v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, o = ((h - 1 - y) * w + x) * 4; f[o] = lin(px[i]); f[o + 1] = lin(px[i + 1]); f[o + 2] = lin(px[i + 2]); f[o + 3] = 1; }
+  const d = new THREE.DataTexture(f, w, h, THREE.RGBAFormat, THREE.FloatType); d.mapping = THREE.EquirectangularReflectionMapping;
+  d.colorSpace = THREE.LinearSRGBColorSpace; d.minFilter = d.magFilter = THREE.LinearFilter; d.needsUpdate = true; return d;
+}
+const SKY = {
+  day: skyTex([[0, '#5f93c6'], [.3, '#93b9da'], [.47, '#dbe7ee'], [.5, '#f1f2ec'], [.52, '#8b9a73'], [1, '#56633f']]),
+  night: skyTex([[0, '#03050c'], [.35, '#0b1222'], [.49, '#1d2740'], [.5, '#232c42'], [.52, '#0d120c'], [1, '#050705']]),
+};
 scene.fog = new THREE.Fog(0xe4ebec, 180, 420);
 
 const hemi = new THREE.HemisphereLight(0xdfeeff, 0x8a7a66, .5); scene.add(hemi);
@@ -56,14 +70,18 @@ const pool = []; for (let i = 0; i < 8; i++) { const l = new THREE.PointLight(0x
 // overhead downlights at night (a few broad lights; recessed fixtures glow)
 const over = []; for (let i = 0; i < 4; i++) { const l = new THREE.PointLight(0xfff0dc, 0, 30, 1.4); scene.add(l); over.push(l); }
 
+/* quality: fast (phones), high, ultra (default on desktop). Texture and curve detail apply at load. */
+const QUALS = ['fast', 'high', 'ultra'];
+let quality = localStorage.getItem('home3d.quality'); if (!QUALS.includes(quality)) quality = coarse ? 'fast' : 'ultra';
+setDetail(quality === 'fast' ? 1 : 2, quality === 'ultra' ? 1.5 : quality === 'high' ? 1.25 : 1);
+const loadedQuality = quality;
 const house = buildHouse(scene);
 
 /* ======================= post-processing ======================= */
-let quality = localStorage.getItem('home3d.quality') || (coarse ? 'fast' : 'high');
 let composer, gtao, bloom;
 function setupPost() {
   const w = innerWidth, h = innerHeight;
-  const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
+  const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: quality === 'ultra' ? 8 : 4 });
   composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
   gtao = new GTAOPass(scene, camera, w, h);
@@ -77,12 +95,18 @@ function setupPost() {
 }
 setupPost();
 function applyQuality() {
-  const hi = quality === 'high';
-  renderer.setPixelRatio(Math.min(devicePixelRatio, hi ? 2 : 1.5));
-  sun.shadow.mapSize.set(hi ? 4096 : 2048, hi ? 4096 : 2048);
+  const q = quality, hi = q !== 'fast', ultra = q === 'ultra', dpr = devicePixelRatio || 1;
+  // ultra supersamples low-density screens
+  renderer.setPixelRatio(ultra ? Math.min(2, Math.max(dpr, 1.5)) : Math.min(dpr, hi ? 2 : 1.5));
+  sun.shadow.mapSize.set(hi ? 4096 : 2048, hi ? 4096 : 2048); sun.shadow.radius = ultra ? 4 : 3;
   if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
   gtao.enabled = hi;
-  if ($('bQual')) $('bQual').textContent = hi ? 'Quality: high' : 'Quality: fast';
+  gtao.updateGtaoMaterial({ samples: ultra ? 24 : 16 }); gtao.updatePdMaterial({ samples: ultra ? 24 : 16, rings: ultra ? 3 : 2 });
+  const ms = ultra ? 8 : 4;
+  for (const t of [composer.renderTarget1, composer.renderTarget2]) if (t.samples !== ms) { t.samples = ms; t.dispose(); }
+  // lamps cast shadows at night on ultra
+  pool.forEach((l, i) => { l.castShadow = ultra && i < 4; l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -.002; l.shadow.radius = 3; l.shadow.camera.near = .3; });
+  if ($('bQual')) $('bQual').textContent = 'Quality: ' + q;
   resize();
 }
 
@@ -404,6 +428,8 @@ addEventListener('pointerdown', e => {
   lastPointer = e.pointerType; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   closeSheet(); stopTour(); walk.goal = null;
   down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, moved: 0, btn: e.button };
+  if (photo && mode !== 'walk') return;
+  if (photo) { look = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); return; }
   if (placing || pts.size > 1 || e.button !== 0) { if (pts.size > 1 && drag) endDrag(); return; }
   if (gizmoHover()) return;
   const it = pick(e);
@@ -465,7 +491,7 @@ const up = e => {
   if (e.type !== 'pointerup' || e.target !== canvas) return;
   const click = d.moved < 8 && performance.now() - d.t < 600 && d.btn === 0;
   if (placing) { if (click || e.pointerType !== 'mouse') commitPlacing(e); return; }
-  if (!click || wasDrag || gizmoBusy) return;
+  if (!click || wasDrag || gizmoBusy || photo) return;
   const now = performance.now(), dbl = now - lastClick < 320; lastClick = now;
   const it = pick(e);
   if (it) { if (it !== sel) { select(it); hint(coarse ? 'Selected · drag it to move, or use the arrows' : 'Selected · drag it or the arrows to move · ring to rotate · R turns 15°'); } else if (dbl) focusItem(it); return; }
@@ -617,7 +643,7 @@ function render() {
   if (panel === 'add') h = `<div class="hd"><h2>Add furniture</h2><button data-x aria-label="Close">✕</button></div><input id="q" type="search" placeholder="Search ${Object.keys(T).length} items" value="${esc(catQuery)}" aria-label="Search items"><div class="chips">${['All', ...CATS].map(c => `<button data-c="${esc(c)}" aria-pressed="${c === catFilter}">${esc(c)}</button>`).join('')}</div><p class="note">${coarse ? 'Tap an item to drop it in front of you, then drag it into place.' : 'Pick an item, then click the floor to place it. R turns it, Esc cancels. Lamps, TVs and small plants sit on tables automatically.'}</p><div class="cards" id="cards">${catalogGrid()}</div>`;
   if (panel === 'fs') { const cs = checks(items, T, house.segs), n = cs.filter(c => c.p).length, pc = Math.round(n / cs.length * 100); h = `<div class="hd"><h2>Feng shui check</h2><button data-x aria-label="Close">✕</button></div><div class="score"><b>${pc}%</b><div class="meter"><div style="width:${pc}%"></div></div><span>${n} of ${cs.length}</span></div><p>${esc(LAYOUTS[current]?.d || 'Your own arrangement.')} The bagua is laid over the home with the entry side (garage and front door) at the bottom.</p><ul class="chk">${cs.map(c => `<li><i class="${c.p ? 'ok' : 'bad'}">${c.p ? '✓' : '!'}</i><div>${esc(c.t)}<small>${esc(c.s)}</small></div></li>`).join('')}</ul><div class="row"><button data-l="command">Try command position</button><button data-l="elements">Try five elements</button></div>`; }
   if (panel === 'save') h = `<div class="hd"><h2>Save &amp; share</h2><button data-x aria-label="Close">✕</button></div><p>Saves stay in this browser. To move a layout to another device, copy the code and paste it there.</p><div class="row"><button id="svB">Save this layout</button><button id="cpB">Copy layout code</button></div><textarea id="ta" placeholder="Paste a layout code here" aria-label="Layout code"></textarea><div class="row"><button id="ldB">Load pasted code</button></div><p class="note">Model built from the community floor plan with approximate dimensions in feet; furniture placed from the walkthrough video.</p>`;
-  if (panel === 'help') h = `<div class="hd"><h2>Controls</h2><button data-x aria-label="Close">✕</button></div><div class="row"><button id="bQual">${quality === 'high' ? 'Quality: high' : 'Quality: fast'}</button><span class="note" style="align-self:center">Fast turns off soft ambient shadows for older phones.</span></div>
+  if (panel === 'help') h = `<div class="hd"><h2>Controls</h2><button data-x aria-label="Close">✕</button></div><div class="row"><button id="bQual">Quality: ${quality}</button><span class="note" style="align-self:center">Ultra: sharper textures, smoother curves, 8× antialiasing and lamp shadows. Fast suits older phones. For a photo-real still, use Photo.</span></div>
     <table class="keys"><tr><th colspan="2">Everywhere</th></tr><tr><td>Click / tap</td><td>Select furniture (it won't move until it's selected)</td></tr><tr><td>Drag selected item</td><td>Move it along the floor (hold Alt for no snapping)</td></tr><tr><td>Arrows / ring on item</td><td>Move along one axis / rotate</td></tr><tr><td>R / Shift+R</td><td>Turn 15°</td></tr><tr><td>F or double-click</td><td>Focus on the selected item</td></tr><tr><td>Delete · Ctrl+D</td><td>Remove · duplicate</td></tr><tr><td>Ctrl+Z · Ctrl+Shift+Z</td><td>Undo · redo</td></tr><tr><td>1 · 2 · 3</td><td>3D · Plan · Walk</td></tr>
     <tr><th colspan="2">3D and Plan</th></tr><tr><td>Drag</td><td>Orbit (3D) or pan (Plan)</td></tr><tr><td>Right-drag · two fingers</td><td>Pan</td></tr><tr><td>Scroll · pinch</td><td>Zoom towards the cursor</td></tr><tr><td>WASD · Q/E</td><td>Pan · spin around</td></tr><tr><td>Double-click floor</td><td>Fly there</td></tr>
     <tr><th colspan="2">Walk</th></tr><tr><td>WASD / arrows · joystick</td><td>Walk (Shift to run), Q/E to turn</td></tr><tr><td>Drag</td><td>Look around</td></tr><tr><td>Double-click floor</td><td>Walk there</td></tr><tr><td>Scroll</td><td>Field of view</td></tr><tr><td>Tour</td><td>Glide through every room</td></tr></table>`;
@@ -631,7 +657,7 @@ sin.addEventListener('click', e => {
   if (b.dataset.l) { push(); current = b.dataset.l; loadItems(LAYOUTS[current].items); render(); toast(LAYOUTS[current].n); }
   if (b.dataset.s) { const s = savedList()[+b.dataset.s]; push(); current = 'custom'; loadItems(s.items); $('sub').textContent = s.n; render(); }
   if (b.dataset.a) startPlacing(b.dataset.a);
-  if (b.id === 'bQual') { quality = quality === 'high' ? 'fast' : 'high'; try { localStorage.setItem('home3d.quality', quality); } catch (_) { } applyQuality(); }
+  if (b.id === 'bQual') { quality = QUALS[(QUALS.indexOf(quality) + 1) % 3]; try { localStorage.setItem('home3d.quality', quality); } catch (_) { } applyQuality(); if (quality !== loadedQuality) toast('Texture and curve detail change on the next reload'); }
   if (b.id === 'svB') { const s = savedList(); s.unshift({ n: 'My layout ' + (s.length + 1), when: new Date().toLocaleString(), items: strip() }); try { localStorage.setItem('home3d.saves', JSON.stringify(s.slice(0, 12))); } catch (_) { } toast('Saved in this browser'); render(); }
   if (b.id === 'cpB') { const t = JSON.stringify(strip()); navigator.clipboard?.writeText(t).then(() => toast('Layout code copied'), () => { $('ta').value = t; toast('Select the code and copy it'); }); }
   if (b.id === 'ldB') { try { const a = JSON.parse($('ta').value); if (!Array.isArray(a) || !a.every(i => T[i.t] && isFinite(i.x) && isFinite(i.z))) throw 0; push(); current = 'custom'; loadItems(a); $('sub').textContent = 'Pasted layout'; closeSheet(); } catch (_) { toast('That code didn’t look like a layout'); } }
@@ -654,18 +680,75 @@ let rt = null; function refreshSoon() { clearTimeout(rt); rt = setTimeout(refres
 function refresh() { lights(); if (panel === 'fs') render(); if (LAYOUTS[current]) $('sub').textContent = LAYOUTS[current].n + (edited ? ' (edited)' : ''); snap(); }
 function snap() { window.claude?.hot?.snapshot?.(() => ({ items: strip(), current, mode, night })); }
 
+/* ======================= photo mode (progressive path tracing) ======================= */
+let photo = null, photoBusy = false;
+async function startPhoto() {
+  if (photo || photoBusy) return; photoBusy = true;
+  select(null); cancelPlacing(); closeSheet(); stopTour();
+  document.body.classList.add('photo'); $('photo').hidden = false; $('photoStat').textContent = 'Preparing the path tracer…';
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  let mod;
+  try { mod = await import('three-gpu-pathtracer'); }
+  catch (e) { console.error(e); photoBusy = false; document.body.classList.remove('photo'); $('photo').hidden = true; toast('Photo mode isn’t available in this browser'); return; }
+  const st = { vis: [], mats: [], env: scene.environment, envI: scene.environmentIntensity, bg: scene.background };
+  // hide editing helpers and overlays; switch off unused lights so they don't cost samples
+  for (const o of [tcHelper, ring, hoverRing, house.labels, house.bagua]) { st.vis.push([o, o.visible]); o.visible = false; }
+  scene.traverse(o => { if (o.isLight && !o.isHemisphereLight && o.intensity <= 0) { st.vis.push([o, o.visible]); o.visible = false; } });
+  // the path tracer writes material ids into each geometry, so meshes that share one need their own copy
+  const uses = new Map(); st.geos = [];
+  scene.traverseVisible(o => { if (o.isMesh) uses.set(o.geometry, (uses.get(o.geometry) || 0) + 1); });
+  scene.traverseVisible(o => { if (o.isMesh && uses.get(o.geometry) > 1) { st.geos.push([o, o.geometry]); o.geometry = o.geometry.clone(); } });
+  // objects with several materials (walls with a coloured cap) confuse its material ids: use the main one
+  st.arr = []; scene.traverseVisible(o => { if (o.isMesh && Array.isArray(o.material)) { st.arr.push([o, o.material]); o.material = o.material[0]; } });
+  // real refraction for glass
+  scene.traverse(o => { const m = o.material; if (m && m.userData && m.userData.glass && !st.mats.some(x => x[0] === m)) { st.mats.push([m, m.transparent, m.opacity, m.transmission]); m.transmission = 1; m.opacity = 1; m.transparent = false; } });
+  // the sky dome lights the scene (hemisphere lights aren't path traced)
+  scene.environment = (SKY[night ? 'nightData' : 'dayData'] ||= skyData(night ? SKY.night : SKY.day)); scene.environmentIntensity = night ? .4 : 1.1;
+  const pt = new mod.WebGLPathTracer(renderer);
+  pt.bounces = quality === 'ultra' ? 8 : 5; pt.transmissiveBounces = 6; pt.filterGlossyFactor = .5;
+  pt.minSamples = 2; pt.renderDelay = 0; pt.fadeDuration = 250; pt.tiles.set(2, 2);
+  pt.rasterizeSceneCallback = () => composer.render();
+  try { pt.setScene(scene, camera); }
+  catch (e) { console.error(e); photo = { pt, st }; stopPhoto(); photoBusy = false; toast('Photo mode couldn’t prepare this scene'); return; }
+  photo = { pt, st, key: '', max: quality === 'fast' ? 400 : 2000, save: false };
+  photoBusy = false; hint('Photo mode · the image sharpens while the camera is still · move to reframe');
+}
+function stopPhoto() {
+  if (!photo) return; const { pt, st } = photo;
+  for (const [o, v] of st.vis) o.visible = v;
+  for (const [m, t, op, tr] of st.mats) { m.transparent = t; m.opacity = op; m.transmission = tr; }
+  for (const [o, g] of st.geos || []) { o.geometry.dispose(); o.geometry = g; }
+  for (const [o, m] of st.arr || []) o.material = m;
+  scene.environment = st.env; scene.environmentIntensity = st.envI;
+  pt.dispose(); photo = null; document.body.classList.remove('photo'); $('photo').hidden = true; lights(); dirty = true;
+}
+function stepPhoto() {
+  const p = photo; if (!p) { if (dirty) { composer.render(); dirty = false; } return; }
+  const key = camera.position.toArray().concat(camera.quaternion.toArray(), [camera.fov, camera.aspect]).map(v => v.toFixed(4)).join();
+  if (key !== p.key) { p.key = key; camera.updateMatrixWorld(); p.pt.updateCamera(); }
+  if (p.pt.samples < p.max || p.save || dirty) { p.pt.renderSample(); dirty = false; }
+  if (p.save) { p.save = false; canvas.toBlob(b => { if (!b) return toast('Couldn’t save the image'); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `home-${mode}-${new Date().toISOString().slice(0, 10)}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast('Image saved'); }, 'image/png'); }
+  const n = Math.floor(p.pt.samples);
+  $('photoStat').textContent = p.pt.isCompiling ? 'Compiling shaders…' : n >= p.max ? `Done · ${n} samples` : `Rendering · ${n} samples`;
+}
+$('bPhoto').onclick = () => photo ? stopPhoto() : startPhoto();
+$('photoExit').onclick = stopPhoto;
+$('photoSave').onclick = () => { if (photo) photo.save = true; };
+addEventListener('keydown', e => { if (e.key === 'Escape' && photo) stopPhoto(); });
+
 /* ======================= loop ======================= */
 function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); dirty = true; }
-addEventListener('resize', resize);
+addEventListener('resize', () => { resize(); if (photo) photo.key = ''; });
 let last = performance.now(), ringPulse = 0;
 function loop(t) {
   const dt = Math.min(.05, (t - last) / 1000); last = t;
   if (stepFly(dt)) dirty = true;
-  if (mode === 'walk' && stepWalk(dt)) { dirty = true; if (night && Math.random() < .1) lights(); }
+  if (mode === 'walk' && stepWalk(dt)) { dirty = true; if (night && !photo && Math.random() < .1) lights(); }
   if (mode !== 'walk' && stepDollKeys(dt)) dirty = true;
   if (!fly && mode !== 'walk' && orbit.enabled && orbit.update()) dirty = true;
   if (sel) { ringPulse += dt; ringM.opacity = .7 + Math.sin(ringPulse * 4) * .25; dirty = true; }
-  if (dirty) { composer.render(); dirty = false; }
+  if (photo) stepPhoto();
+  else if (dirty) { composer.render(); dirty = false; }
   requestAnimationFrame(loop);
 }
 function start(d) {
@@ -680,6 +763,6 @@ function start(d) {
   setMode(st.mode || 'doll', true); lights(); updUndo(); setTool('translate');
   $('load').classList.add('gone'); setTimeout(() => $('load').remove(), 600);
   requestAnimationFrame(loop);
-  window.__home = { scene, camera, renderer, items: () => items, checks: () => checks(items, T, house.segs), setMode, LAYOUTS, T, load: k => { current = k; loadItems(LAYOUTS[k].items); }, select: i => select(items[i]), orbit, walk, goRoom: n => goRoom(ROOMS.find(r => r.n === n)), night: v => { night = v; lights(); }, startPlacing, focusItem, render: () => composer.render(), get fly() { return fly; } };
+  window.__home = { scene, camera, renderer, items: () => items, checks: () => checks(items, T, house.segs), setMode, LAYOUTS, T, load: k => { current = k; loadItems(LAYOUTS[k].items); }, select: i => select(items[i]), orbit, walk, goRoom: n => goRoom(ROOMS.find(r => r.n === n)), night: v => { night = v; lights(); }, startPlacing, focusItem, render: () => composer.render(), get fly() { return fly; }, startPhoto, stopPhoto, get photo() { return photo; }, quality: q => { quality = q; applyQuality(); } };
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);

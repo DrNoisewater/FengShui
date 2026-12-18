@@ -8,7 +8,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
 <script type="importmap">
-{ "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }
+{ "imports": {
+  "three": "./vendor/three/build/three.module.js",
+  "three/addons/": "./vendor/three/examples/jsm/",
+  "three/examples/jsm/": "./vendor/three/examples/jsm/",
+  "three-mesh-bvh": "./vendor/three-mesh-bvh/index.module.js",
+  "three-gpu-pathtracer": "./vendor/three-gpu-pathtracer/index.module.js"
+} }
 </script>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f4efe8,#14110f);--panel:light-dark(rgba(255,253,249,.86),rgba(32,27,24,.84));--solid:light-dark(#fffdf9,#201b18);--ink:light-dark(#231a15,#f2ebe3);--mute:light-dark(#6f625a,#b3a69c);--line:light-dark(rgba(60,40,30,.13),rgba(255,240,230,.13));--acc:#9b1b30;--acc2:light-dark(#f6e3e5,#3d1a20);--ok:#2f7d4a;--bad:#b3392f;--shadow:0 6px 24px rgba(20,10,5,.14),0 1px 3px rgba(20,10,5,.1)}
@@ -95,6 +101,9 @@ textarea{width:100%;min-height:110px;font:13px/1.4 ui-monospace,monospace;border
 .row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
 .note{font-size:12px;color:var(--mute)}
 body[data-mode=walk] #title{display:none}
+#photo{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);border-radius:16px;padding:6px 6px 6px 16px;display:flex;gap:8px;align-items:center;font-size:14px;font-variant-numeric:tabular-nums}
+#photo button{min-height:38px}
+body.photo #bar,body.photo #sel,body.photo #modes,body.photo #rooms,body.photo #bTour,body.photo #bReset,body.photo #title,body.photo #hint,body.photo #placing{display:none!important}
 @media (min-width:900px){#sheet{left:12px;right:auto;top:72px;bottom:84px;width:440px;max-height:none;border-radius:20px;border:1px solid var(--line);transform:translateX(-110%)}#sheet.open{transform:none}}
 @media (max-width:899px){#sel{left:8px;right:8px;top:auto;bottom:calc(72px + env(safe-area-inset-bottom));width:auto;grid-template-columns:1fr}#sel .row{grid-template-columns:repeat(6,1fr)}#title{max-width:40vw}#view select{max-width:120px}#hint{bottom:auto;top:118px}}
 @media (max-width:560px){#view{order:3;width:100%;justify-content:space-between}#sel .row{grid-template-columns:repeat(3,1fr)}}
@@ -114,11 +123,13 @@ body[data-mode=walk] #title{display:none}
     <select id="rooms" aria-label="Go to room"></select>
     <button id="bTour" aria-pressed="false" style="display:none">Tour</button>
     <button id="bReset" title="Reset view">Reset view</button>
+    <button id="bPhoto" title="Photo-real path-traced render">Photo</button>
     <button data-p="help" aria-pressed="false" aria-label="Controls help">?</button>
   </div>
 </div>
 <div id="hint" class="glass">Loading…</div>
 <div id="placing" class="glass" hidden><span>Click the floor to place <b id="placeName"></b> · R to turn</span><button id="placeCancel">Cancel</button></div>
+<div id="photo" class="glass" hidden><span id="photoStat">Preparing…</span><button id="photoSave">Save image</button><button id="photoExit">Done</button></div>
 <div id="joy" aria-hidden="true"><div></div></div>
 <div id="sel" class="glass" hidden>
   <div class="hd"><b><span id="selName">Item</span><small id="selPos"></small></b><button id="cls" aria-label="Deselect">Done</button></div>

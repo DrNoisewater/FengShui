@@ -2,7 +2,7 @@
 
 An interactive 3D model of our home: a 2-bed apartment with an attached 2-car garage. You can view it as a dollhouse, a floor plan or a first-person walkthrough. You can drag furniture around, switch between feng shui layouts, show a bagua overlay and get a live feng shui score.
 
-It's a static page with no build step: `index.html` plus ES modules in `src/`. Three.js r187 is vendored in `vendor/three/` (MIT, see its LICENSE), so nothing loads from a CDN except the font.
+It's a static page with no build step: `index.html` plus ES modules in `src/`. Three.js r187, three-mesh-bvh 0.9.17 and three-gpu-pathtracer 0.0.28 are vendored in `vendor/` (MIT, see their LICENSE files), so nothing loads from a CDN except the font.
 
 ## Run it
 
@@ -49,7 +49,12 @@ Press `?` in the app for the full list.
 - `src/layouts.js`: `LAYOUTS` holds `now`, `command`, `flow` and `elements`. Items are `{t,x,z,r,f?}`.
 - `src/fengshui.js`: `checks(items, T, segs)` scores the bed command position, the desk facing the entry, a backed sofa, door clearance, bagua elements by zone, mirrors and clutter.
 - `src/main.js`: the renderer (ACES tone mapping, room-environment reflections, soft sun shadows, GTAO ambient occlusion, night bloom), the cameras (OrbitControls, plan and walk), flights and the tour, picking, the TransformControls gizmo, the catalog, panels and persistence.
-- **Quality:** the `?` panel switches between high and fast; fast turns off ambient occlusion and lowers shadow resolution. Phones default to fast.
+- **Quality:** the `?` panel cycles fast / high / ultra. Desktop defaults to ultra and phones to fast. The choice is saved, and texture and curve detail change on the next reload.
+  - **Ultra:** double-resolution procedural textures, smoother curves, 8× MSAA, supersampling on 1× screens, stronger AO and lamp shadows at night.
+  - **Fast:** no AO and lower shadow resolution.
+- **Photo mode:** the Photo button path traces the current view progressively with three-gpu-pathtracer, sharpening while the camera is still. You get real bounce light, reflections, refraction through glass and soft lamp light at night. You can still orbit or walk to reframe, but editing is paused. Save image downloads a PNG.
+  - **Lighting:** the equirectangular sky (`SKY` in `main.js`) plus the sun light it.
+  - **Workarounds:** while it runs, shared geometries are cloned and multi-material walls use one material, because the tracer's material ids need that. Everything is restored on exit.
 - **Persistence:** saves go to `localStorage` (`home3d.saves`). The layout code is JSON of `{t,x,z,r,f}` items.
 
 The dimensions are approximate and come from the community floor plan image (`reference/floorplan.jpg`). Furniture positions come from the walkthrough video.
