@@ -41,7 +41,7 @@ Tap or click a piece of furniture to select it, then drag it. The selection bar 
   - clutter
 - **Persistence:** saves go to `localStorage` (`home3d.saves`). The layout code is JSON of `{t,x,z,r}` items.
 
-The dimensions are approximate and come from the community floor plan image. Furniture positions come from the walkthrough video.
+The dimensions are approximate and come from the community floor plan image (`reference/floorplan.jpg`). Furniture positions come from the walkthrough video.
 
 ## Backlog for agents
 
