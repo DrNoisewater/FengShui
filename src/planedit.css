@@ -1,0 +1,39 @@
+.pe-root{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;background:var(--bg,#f4efe8);color:var(--ink,#231a15);font:15px/1.4 "DM Sans",system-ui,sans-serif;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+.pe-root,.pe-root *{box-sizing:border-box;min-width:0}
+.pe-root [hidden]{display:none!important}
+.pe-root button,.pe-root select,.pe-root input:not([type=range]){font:inherit;font-size:14px;color:inherit;border:1px solid var(--line);background:var(--solid,#fffdf9);border-radius:12px;min-height:44px;min-width:44px;padding:0 12px}
+.pe-root input:not([type=range]){font-size:16px;width:100%;user-select:text;-webkit-user-select:text}
+.pe-root button{cursor:pointer;touch-action:manipulation}
+.pe-root button:disabled{opacity:.4;cursor:default}
+.pe-root button[aria-pressed=true],.pe-root button.pe-go{background:var(--acc);border-color:var(--acc);color:#fff}
+.pe-bar{display:flex;gap:6px;padding:6px 8px;align-items:center;flex-wrap:wrap}
+.pe-bar .pe-gap{margin-right:auto}
+.pe-tools{padding-bottom:calc(6px + env(safe-area-inset-bottom));justify-content:center}
+.pe-fade{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mute);min-height:44px}
+.pe-fade input{width:90px;height:44px;accent-color:var(--acc)}
+.pe-banner{padding:7px 12px;background:var(--acc2);font-size:14px;text-align:center}
+.pe-stage{flex:1;position:relative;min-height:0;overflow:hidden}
+.pe-svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block;cursor:crosshair}
+.pe-img{image-rendering:auto;pointer-events:none}
+.pe-room{fill:color-mix(in srgb,var(--acc) 9%,transparent);stroke:var(--ink);stroke-width:2.5px;vector-effect:non-scaling-stroke;cursor:pointer}
+.pe-room.pe-sel{fill:color-mix(in srgb,var(--acc) 24%,transparent);stroke:var(--acc);cursor:move}
+.pe-op{vector-effect:non-scaling-stroke;stroke-width:7px;fill:none;stroke:#c97b12}
+.pe-op.pe-w{stroke:#2a78c8}.pe-op.pe-s{stroke:#1a9c9c}.pe-op.pe-g{stroke:#777}.pe-op.pe-o{stroke:#5a9e4a}.pe-op.pe-n{stroke:var(--bg);stroke-dasharray:6 6}
+.pe-op.pe-on{stroke:var(--acc);stroke-width:11px}
+.pe-ophit{stroke:transparent;stroke-width:32px;vector-effect:non-scaling-stroke;cursor:grab}
+.pe-edge{stroke:transparent;stroke-width:22px;vector-effect:non-scaling-stroke}
+.pe-snap{stroke:var(--acc);stroke-width:1px;stroke-dasharray:4 4;vector-effect:non-scaling-stroke;pointer-events:none}
+.pe-draft{fill:color-mix(in srgb,var(--acc) 15%,transparent);stroke:var(--acc);stroke-width:2px;stroke-dasharray:6 4;vector-effect:non-scaling-stroke}
+.pe-label{pointer-events:none;font-size:12px;text-anchor:middle;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
+.pe-label .pe-name{font-weight:700;font-size:13px}
+.pe-hit{fill:transparent}
+.pe-knob{fill:var(--solid,#fff);stroke:var(--acc);stroke-width:2px;pointer-events:none}
+.pe-hint,.pe-toast{position:absolute;left:50%;transform:translateX(-50%);width:max-content;max-width:94%;padding:6px 12px;border-radius:12px;background:var(--solid,#fff);border:1px solid var(--line);font-size:13px;text-align:center;pointer-events:none;box-shadow:var(--shadow)}
+.pe-hint{top:8px}.pe-toast{top:66px}
+.pe-panel,.pe-menu,.pe-ask{position:absolute;background:var(--solid,#fffdf9);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:10px}
+.pe-panel{right:12px;top:52px;width:280px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pe-panel label{display:grid;gap:2px;font-size:12px;color:var(--mute);min-width:0}
+.pe-panel select{width:100%}
+.pe-menu{left:50%;bottom:8px;transform:translateX(-50%);display:flex;flex-wrap:wrap;gap:6px;justify-content:center;width:max-content;max-width:calc(100% - 16px)}
+.pe-ask{left:50%;top:30%;transform:translateX(-50%);width:min(320px,92%);display:grid;gap:8px;text-align:center}
+@media (max-width:700px){.pe-panel{left:8px;right:8px;top:auto;bottom:8px;width:auto;gap:6px;grid-template-columns:1fr 1fr 1fr}.pe-panel .pe-nm{grid-column:1/3!important}.pe-fade span{display:none}.pe-fade input{width:70px}.pe-tools button{padding:0 9px}}

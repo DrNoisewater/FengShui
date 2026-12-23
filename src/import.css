@@ -1,0 +1,35 @@
+/* the "add a home" dialog; colours come from index.html */
+.im-back{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:16px;background:rgba(15,8,5,.45)}
+.im-card{width:min(560px,100%);max-height:min(760px,calc(100dvh - 32px));display:flex;flex-direction:column;background:var(--solid);color:var(--ink);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);overflow:hidden}
+.im-card.im-drop{outline:3px dashed var(--acc);outline-offset:-8px}
+.im-head{display:flex;align-items:center;gap:8px;padding:10px 12px 6px 16px}
+.im-head h2{margin:0 auto 0 0;font-size:20px}
+.im-body{flex:1;overflow:auto;overscroll-behavior:contain;padding:4px 16px 12px;display:grid;gap:10px;align-content:start;grid-template-columns:minmax(0,1fr)}
+.im-card textarea.im-text{min-height:96px;resize:vertical;font-family:inherit;font-size:16px;line-height:1.4}
+.im-card button{min-height:44px}
+.im-card button.im-x{flex:none;width:44px;padding:0;border:0;background:transparent}
+.im-row{display:flex;gap:8px;flex-wrap:wrap}
+.im-row button{flex:1 1 auto}
+.im-status,.im-note{margin:0;color:var(--mute);font-size:13px}
+.im-status:empty,.im-note:empty{display:none}
+.im-help{background:var(--acc2);border-radius:12px;padding:10px 12px;font-size:14px}
+.im-help ul{margin:6px 0 0;padding-left:18px;display:grid;gap:6px}
+.im-mark{display:inline-block;margin-top:6px;padding:10px 14px;border-radius:12px;background:var(--acc);color:#fff;font-weight:600;text-decoration:none;cursor:grab}
+.im-shot{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.im-shot img{max-width:180px;max-height:120px;border-radius:10px;border:1px solid var(--line)}
+.im-thumbs>div{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+.im-card .im-thumbs button{flex:none;width:104px;height:88px;padding:3px}
+.im-thumbs img{width:100%;height:100%;object-fit:cover;border-radius:8px}
+.im-sub{margin:0 0 6px;font-size:13px;color:var(--mute)}
+.im-found h3{margin:4px 0 8px;font-size:16px;overflow-wrap:anywhere}
+.im-facts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.im-facts label{display:grid;gap:2px;font-size:12px;color:var(--mute)}
+.im-card input[type=text],.im-card input[type=number]{width:100%;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px;font-family:inherit;font-size:16px}
+.im-rooms{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:6px}
+.im-rooms li{display:grid;grid-template-columns:minmax(0,1fr) 62px 10px 62px 44px;gap:4px;align-items:center}
+.im-rooms i{font-style:normal;text-align:center;color:var(--mute)}
+.im-card input.im-n{padding:0 4px;text-align:center;-moz-appearance:textfield;appearance:textfield}
+.im-n::-webkit-inner-spin-button{-webkit-appearance:none}
+.im-foot{display:grid;gap:8px;padding:10px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.im-card button.im-go{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700;min-height:48px}
+@media (max-width:600px){.im-back{padding:0}.im-card{width:100%;height:100%;height:100dvh;max-height:none;border-radius:0;border:0}}

@@ -1,6 +1,6 @@
 # FengShui
 
-An interactive 3D model of our home: a 2-bed apartment with an attached 2-car garage. You can view it as a dollhouse, a floor plan or a first-person walkthrough. You can drag furniture around, switch between feng shui layouts, show a bagua overlay and get a live feng shui score.
+Try a new furniture layout without lifting anything. The app is a 3D model of our home (a 2-bed apartment with a 2-car garage), seen from above, as a floor plan or by walking through it. Drag furniture around, see the gaps, get a live feng shui score, then get a list of what to move. You can also load a house from a listing and see your own furniture in it before you pack.
 
 It's a static page with no build step: `index.html` plus ES modules in `src/`. Three.js r187, three-mesh-bvh 0.9.17 and three-gpu-pathtracer 0.0.28 are vendored in `vendor/` (MIT, see their LICENSE files), so nothing loads from a CDN except the font.
 
@@ -12,33 +12,45 @@ Serve the folder (`python3 -m http.server`) and go to http://localhost:8000. Ope
 
 Press `?` in the app for the full list.
 
-| Mode | Mouse / keyboard | Touch |
+| View | Mouse / keyboard | Touch |
 |---|---|---|
-| 3D (dollhouse) | drag to orbit, right-drag to pan, scroll to zoom towards the cursor, WASD to pan, Q/E to spin, double-click to fly there | drag to orbit, two fingers to pan and pinch |
+| 3D | drag to orbit, right-drag to pan, scroll to zoom, WASD, Q/E to spin, double-click to fly there | drag to orbit, two fingers to pan and pinch |
 | Plan | drag to pan, scroll to zoom | drag to pan, pinch |
-| Walk | WASD or arrows (Shift to run), Q/E to turn, drag to look, double-click the floor to walk there, **Tour** glides through every room | joystick, drag to look |
+| Walk | WASD or arrows (Shift to run), Q/E to turn, drag to look, double-click the floor to walk there, **Tour** | joystick, drag to look |
 
-- **Rooms:** "Go to room" flies the camera (or walks you) to any room.
-- **Editing:** furniture never moves on a stray drag. Click or tap it to select it first. Then you can:
-  - drag it along the floor (it snaps to 3 in; hold Alt for no snapping)
-  - use the gizmo arrows to move it along one axis, or switch to Rotate and use the ring
-  - pick a finish colour, turn it 15° or 90°, copy, remove or focus it
-- **Walk mode:** editing works the same way there.
-- **Collisions:** the ring turns orange when the item overlaps a wall or other furniture.
-- **Wall items:** the mirror, art and wall TV cling to the nearest wall.
-- **Adding:** Add item opens a searchable catalog with thumbnails. Pick an item, then click the floor to place it (R turns it, Esc cancels). On touch it drops in front of you, selected.
-- **History:** undo/redo (Ctrl+Z / Ctrl+Shift+Z) keeps the last 80 changes.
+- **Moving:** click or tap a piece to select it, then drag it. It lines up with walls and neighbours. Shift keeps a straight line, Alt turns snapping off. The round button turns it. Gaps to the nearest things show in feet and inches.
+- **Selected piece:** Best spot, turn, finish colour, real size, copy, remove. Lamps and TVs travel with the table they stand on.
+- **Layouts:** ready-made ones, your saved ones, "Arrange it for me", and the list of what to move compared with how the home really is.
+- **Homes:** load a listing, trace a floor plan, switch between homes. Pieces that don't fit wait "on the truck".
+- **History:** undo/redo (Ctrl+Z / Ctrl+Shift+Z). Work saves itself, per home.
+
+## Loading a house
+
+Listing sites block other pages from reading them, so a link alone gives only the address. The rest comes from one of these:
+
+1. The listing's text, pasted in (room names and sizes).
+2. A floor plan picture or screenshot, traced in the plan editor.
+3. The bookmarklet offered in the dialog, which reads the listing page you have open.
+4. On Android, once the app is on the home screen: Share, then this app.
+
+Room positions worked out from text are a guess, because listings give sizes and not a plan. "Fix the plan" lets you correct them. "Find rooms for me" works on flat line drawings, not on 3D-rendered plans like `reference/floorplan.jpg`; draw rooms over those by hand.
 
 ## How the code is organised
 
+Units: 1 unit = 1 foot. In our home `x` runs from the left party wall (0) to the right wall (25.5) and `z` from the patio wall (0) to the garage (42 to 63.5).
+
+- `src/home.js`: what a home is. Plain data (`rooms` as rectangles, `openings`), from which `geometry(home)` works out walls, solids, doors and floors. No DOM, no three.js.
+- `src/ourhome.js`: our apartment, with hand-placed walls and doors.
+- `src/house.js`: `buildHouse(scene, home)` builds any home and returns its handle (`setCut`, `night`, `solids`, `segs`, `dispose`). Our own kitchen and baths are in `ourFixtures`.
+- `src/fixtures.js`: `autoFixtures(home)` puts kitchens, baths and laundry into other homes (items marked `fix`).
+- `src/bake.js`: merges meshes that share a material.
+- `src/view.js`: renderer, light, quality, drawing on demand.
+- `src/photo.js`: path-traced photo mode.
+- `src/listing.js`: reads links and text, lays out rooms, encodes share links. `src/import.js` is its dialog.
+- `src/planedit.js`, `src/planscan.js`: the floor plan editor and room finder.
+- `src/movein.js`: finds spots: `suggest` (Best spot), `moveIn` (all your furniture into a home), `widthCheck`.
+- `src/moves.js`: the "What to move" list.
 - `src/kit.js`: procedural textures (oak planks, carpet, tile, concrete, fabric, wood grain, grass, each with normal maps), PBR materials and geometry helpers (rounded boxes, lathe, tubes, cushions). Geometry and materials are cached.
-- `src/house.js`: the fixed shell and fixtures.
-  - **Units:** 1 unit = 1 foot. `x` runs across the home (0 is the left party wall, 25.5 the right wall); `z` runs from the patio wall (0) to the garage (42; the garage runs to 63.5).
-  - **Walls:** `wall(x1,z1,x2,z2,thickness,openings,isExterior)` builds them. Opening kinds are `d` door (with a leaf; optional swing side and hinge end), `o` cased opening, `w` window, `s` slider and `g` garage door. It also adds baseboards and casings.
-  - **Collision data:** solid spans feed `solids` (walk collision) and `segs` (feng shui wall distance and wall snapping).
-  - **Fixed parts:** the kitchen, baths, laundry, closets, fans, yard and trees.
-  - **Rooms:** `ROOMS` holds the labels, the camera focus and the walk/tour spots.
-  - **Low walls:** `setCut(h)` trims walls and fixtures for the dollhouse view.
 - `src/catalog.js`: `T` holds every furniture type. Each has a `w`/`d` footprint, `finishes` (colour options; the first is the default) and a builder `b(g, finishColour)`. Flags:
   - `surf`: top height other items can sit on
   - `stack`: sits on a surface
@@ -47,28 +59,28 @@ Press `?` in the app for the full list.
   - Local front is +z; `r` is degrees around Y (0 faces the garage, 180 faces the patio).
   - Lamp shades use `glowMat` + `glow()` so they light up at night.
 - `src/layouts.js`: `LAYOUTS` holds `now`, `command`, `flow` and `elements`. Items are `{t,x,z,r,f?}`.
-- `src/fengshui.js`: `checks(items, T, segs)` scores the bed command position, the desk facing the entry, a backed sofa, door clearance, bagua elements by zone, mirrors and clutter.
-- `src/main.js`: the renderer (ACES tone mapping, room-environment reflections, soft sun shadows, GTAO ambient occlusion, night bloom), the cameras (OrbitControls, plan and walk), flights and the tour, picking, the TransformControls gizmo, the catalog, panels and persistence.
-- **Quality:** the `?` panel cycles fast / high / ultra. Desktop defaults to ultra and phones to fast. The choice is saved, and texture and curve detail change on the next reload.
-  - **Ultra:** double-resolution procedural textures, smoother curves, 8× MSAA, supersampling on 1× screens, stronger AO and lamp shadows at night.
-  - **Fast:** no AO and lower shadow resolution.
-- **Photo mode:** the Photo button path traces the current view progressively with three-gpu-pathtracer, sharpening while the camera is still. You get real bounce light, reflections, refraction through glass and soft lamp light at night. You can still orbit or walk to reframe, but editing is paused. Save image downloads a PNG.
-  - **Lighting:** the equirectangular sky (`SKY` in `main.js`) plus the sun light it.
-  - **Workarounds:** while it runs, shared geometries are cloned and multi-material walls use one material, because the tracer's material ids need that. Everything is restored on exit.
-- **Persistence:** saves go to `localStorage` (`home3d.saves`). The layout code is JSON of `{t,x,z,r,f}` items.
+- `src/fengshui.js`: `checks(items, T, home)` returns `{p,t,s,w,ids}` per check; `score` turns them into 0 to 100.
+- `src/main.js`: cameras, picking, dragging, panels, homes, history and saving. `window.__home` is a handle for testing.
+
+### Keeping it smooth
+
+- Nothing is drawn unless something changed (`invalidate()`; pass `true` when shadows must be redrawn too).
+- If a device can't keep up, the picture eases down while things move and sharpens when they stop. Don't add per-frame work outside the loop in `main.js`.
+- New house parts go through `bake()`. New furniture is baked when it is made.
+- Quality (fast / high / ultra) is picked in Help. Phones start on fast, computers on ultra.
+
+### Saved in the browser (`localStorage`)
+
+`home3d.work` (furniture per home), `home3d.homes` (loaded homes), `home3d.real` (how the home really is), `home3d.saves` (named layouts), `home3d.active`, `home3d.quality`. Saves from the first version still open: an entry without `home` belongs to our apartment.
 
 The dimensions are approximate and come from the community floor plan image (`reference/floorplan.jpg`). Furniture positions come from the walkthrough video.
 
 ## Backlog for agents
 
-1. **Measure and correct dimensions:** check room sizes against real measurements and fix door, window and closet positions (master entry, closet, mech room, bedroom 2 closet).
-2. **Better models:** a wire playpen; real photo textures; curtains.
-3. **More furniture:** a Bagua or Lo Pan compass and true-north setting (the compass-school bagua uses the facing direction), plus curtains, art and wall-mounted TVs.
-4. **Smarter feng shui:**
-   - flying stars or compass method as an option
-   - more checks: beams over the bed, a desk in line with the door, the stove facing the sink, sharp corners ("poison arrows") pointing at seats
-   - per-room tips
-5. **Auto-arrange:** a "suggest best spot" button for the selected item that searches positions to maximise the score.
-6. **Wall and floor paint:** pick wall colour per room to match the bagua element colours.
-7. **Export:** a screenshot or PNG of the plan view (it needs a download capability where the page is hosted), and shareable layout links.
-8. **Performance:** use instanced books and ornaments and lower shadow resolution on phones.
+1. **Measure and correct dimensions** of our home (master entry, closet, mech room, bedroom 2 closet).
+2. **Not tried on real devices or pages yet:** the bookmarklet on live listing sites, Android share, pinch in the plan editor.
+3. **Room finder** for 3D-rendered floor plans.
+4. **Two-storey homes:** floors are laid side by side for now.
+5. **Better models:** a wire playpen, curtains.
+6. **Smarter feng shui:** true-north setting, beams over the bed, stove facing the sink, per-room tips.
+7. **Wall and floor paint** per room.

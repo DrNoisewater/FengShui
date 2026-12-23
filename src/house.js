@@ -1,44 +1,38 @@
-// The fixed house: shell, trim, doors, windows, floors, built-in fixtures, labels and bagua overlay.
-// Units: feet. x across the home (0 = left party wall, 25.5 = right wall); z from patio wall (0) to garage (42, garage to 63.5).
+// Builds a home in 3D from its data (home.js): shell, trim, doors, windows, floors, labels and the bagua overlay.
+// Our own apartment (home.custom === 'ours') also gets its hand-made kitchen, baths, yard and trees. Units: feet.
 import { THREE, rnd, setSeed, tex, repeated, mat, wood, lacquer, metal, chrome, ceramic, glass, mirror, plantLeaf,
   rbox, box, cyl, sph, lathe, tube, torus, leaf, sub } from './kit.js';
 
-export const H = 9;           // ceiling height
+import { bake } from './bake.js';
+import { geometry, boundsOf, zoneRect, roomW, roomD, isOut, TYPES, ZONES, CEIL } from './home.js';
+
+export const H = CEIL;        // ceiling height
 export const LOW = 3.4;       // cut height for the dollhouse "low walls" view
 
-export const ROOMS = [
-  // name, label x, label z, label width, camera focus [x, z], walk spot [x, z, yawDeg]
-  { n: 'Den', x: 6.4, z: 6.4, f: [6.4, 5.2], w: [6.4, 9.5, 0] },
-  { n: 'Living room', x: 6.4, z: 21, f: [6.4, 20], w: [8.5, 27, 10] },
-  { n: 'Kitchen', x: 3.8, z: 38.4, s: 5, f: [5, 33], w: [10.5, 36.5, 40] },
-  { n: 'Dining', x: 10.4, z: 27.7, s: 4, f: [7, 27], w: [10.8, 31, 15] },
-  { n: 'Primary bedroom', x: 19, z: 8.4, f: [19, 5.5], w: [16.5, 9.6, -25] },
-  { n: 'Closet', x: 17.3, z: 12.4, s: 3.4, f: [17.3, 13] },
-  { n: 'Primary bath', x: 22, z: 13.6, s: 4.4, f: [22, 14], w: [21.3, 12.2, -130] },
-  { n: 'Bath', x: 19.8, z: 24.8, s: 4.5, f: [19, 22], w: [14.6, 22.5, -90] },
-  { n: 'Bedroom 2', x: 19, z: 33.8, f: [19, 32], w: [15.4, 35.4, -60] },
-  { n: 'Entry', x: 16, z: 39.7, s: 3.4, f: [16, 39.6], w: [17.2, 39.8, 70] },
-  { n: 'Pantry', x: 2.25, z: 40.9, s: 3.2, f: [2.25, 39.5] },
-  { n: 'Laundry', x: 7.6, z: 39.1, s: 3.4, f: [7.6, 40.7] },
-  { n: 'Garage', x: 9.5, z: 61, f: [9.5, 52], w: [9.5, 45, 180] },
-  { n: 'Patio', x: 7.5, z: -4.5, s: 4.5, f: [7.5, -3] },
-];
+// Where the labels, camera stops and walking spots go.
+export function spotsOf(home) {
+  if (home.spots) return home.spots;
+  return home.rooms.map(r => {
+    const x = (r.x0 + r.x1) / 2, z = (r.z0 + r.z1) / 2, w = roomW(r), d = roomD(r), wide = w > d, small = Math.min(w, d) < 5;
+    // stand near one end of the room, looking down its length
+    return { n: r.n, x, z, s: Math.max(2.2, Math.min(6, w * .8)), f: [x, z], w: small && w * d < 40 ? null : wide ? [r.x0 + Math.min(2.5, w / 2), z, -90] : [x, r.z1 - Math.min(2.5, d / 2), 0] };
+  });
+}
 
-export function buildHouse(scene) {
-  const walls = new THREE.Group(); walls.name = 'walls'; scene.add(walls);
-  const fixtures = new THREE.Group(); fixtures.name = 'fixtures'; scene.add(fixtures);
-  const ceiling = new THREE.Group(); ceiling.name = 'ceiling'; scene.add(ceiling);
-  const outdoor = new THREE.Group(); outdoor.name = 'outdoor'; scene.add(outdoor);
-  const solids = [];   // 2D rects for walk collision
-  const segs = [];     // 2D wall segments for feng shui distance
-  const pieces = [];   // wall pieces {m, y0, y1} for the low-walls cut
-  const decor = [];    // trim, door leaves, windows: hidden when their top is above the cut
-  const downlights = []; // recessed light positions [x, z]
+export function buildHouse(scene, home) {
+  const geo = geometry(home), ours = home.custom === 'ours', { solids, segs, bounds: B } = geo, spots = spotsOf(home);
+  const root = new THREE.Group(); scene.add(root);
+  // everything is modelled into these groups first, then merged by material at the end
+  const walls = new THREE.Group(), fixtures = new THREE.Group(), ceiling = new THREE.Group(), outdoor = new THREE.Group(); root.add(walls, fixtures, ceiling, outdoor);
+  const pieces = [];   // wall pieces, built twice: full height and cut low
+  const night = [];    // [material, day glow, night glow]
 
   /* ---------- wall materials ---------- */
   const paint = tex.paint();
+  const own = [], unit = new THREE.BoxGeometry(1, 1, 1);
   const wallM = new THREE.MeshStandardMaterial({ color: 0xece6dc, roughness: .93, normalMap: paint.normalMap, normalScale: new THREE.Vector2(.25, .25) });
   const extM = new THREE.MeshStandardMaterial({ color: 0xd9cfc1, roughness: .95, normalMap: paint.normalMap, normalScale: new THREE.Vector2(.4, .4) });
+  own.push(wallM, extM);
   const capM = mat(0x3b3430, { roughness: .9 });            // wall-top cut colour (architectural model look)
   const trimM = lacquer(0xfaf8f3, .4);
   const doorM = lacquer(0xf4f1ea, .38);
@@ -46,19 +40,9 @@ export function buildHouse(scene) {
   const winGlass = glass(0xcfe6f2, .18);
   const wallMats = m => [m, m, capM, m, m, m];
 
-  const deco = (o, top) => { o.userData.top = top; decor.push(o); return o; };
+  const deco = o => { o.traverse(k => { k.userData.high = 1; }); return o; }; // trim, doors and windows: hidden with low walls
 
-  function piece(hz, a, b, c, t, y0, y1, m, solid) {
-    if (b - a < .01) return;
-    const L = b - a, mid = (a + b) / 2;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), wallMats(m));
-    mesh.castShadow = mesh.receiveShadow = true;
-    if (hz) { mesh.scale.set(L, y1 - y0, t); mesh.position.set(mid, (y0 + y1) / 2, c); }
-    else { mesh.scale.set(t, y1 - y0, L); mesh.position.set(c, (y0 + y1) / 2, mid); }
-    walls.add(mesh); pieces.push({ m: mesh, y0, y1 });
-    if (solid) solids.push(hz ? [a, c - t / 2, b, c + t / 2] : [c - t / 2, a, c + t / 2, b]);
-    if (solid && y0 === 0) segs.push(hz ? [a, c, b, c, t] : [c, a, c, b, t]);
-  }
+  function piece(hz, a, b, c, t, y0, y1, m) { if (b - a >= .01) pieces.push({ hz, a, b, c, t, y0, y1, m }); }
   // Put an object along the wall: u = position along wall, v = offset across wall (normal), y.
   const along = (hz, u, c, v, o) => { if (hz) o.position.set(u, o.position.y, c + v); else { o.position.set(c + v, o.position.y, u); o.rotation.y -= Math.PI / 2; } return o; };
 
@@ -133,7 +117,6 @@ export function buildHouse(scene) {
     }
     for (let k = 0; k < 6; k++) { const p = box(g, w / 6 - .5, .7, .02, -w / 2 + (k + .5) * w / 6, 6.75, .11, winGlass); p.castShadow = false; }
     along(hz, (a + b) / 2, c, 0, g);
-    solids.push(hz ? [a, c - t / 2, b, c + t / 2] : [c - t / 2, a, c + t / 2, b]);
   }
 
   // ops: [a, b, kind, side(+1/-1 for door swing side), hingeEnd(0|1)]
@@ -141,70 +124,55 @@ export function buildHouse(scene) {
     const hz = z1 === z2, a0 = hz ? Math.min(x1, x2) : Math.min(z1, z2), a1 = hz ? Math.max(x1, x2) : Math.max(z1, z2), c = hz ? z1 : x1, m = ext ? extM : wallM;
     let cur = a0;
     for (const [a, b, k, side, hinge] of ops.slice().sort((p, q) => p[0] - q[0])) {
-      piece(hz, cur, a, c, t, 0, H, m, true); baseboard(hz, cur, a, c, t);
-      if (k === 'd') { piece(hz, a, b, c, t, 6.9, H, m, false); casing(hz, a, b, c, t, 6.9); doorLeaf(hz, a, b, c, t, side ?? 1, hinge ?? 0); }
-      if (k === 'o') { piece(hz, a, b, c, t, 8, H, m, false); casing(hz, a, b, c, t, 8); }
-      if (k === 'w') { piece(hz, a, b, c, t, 0, 3, m, true); piece(hz, a, b, c, t, 7, H, m, false); windowUnit(hz, a, b, c, t); baseboard(hz, a, b, c, t); }
-      if (k === 's') { piece(hz, a, b, c, t, 7, H, m, false); windowUnit(hz, a, b, c, t, 0, 7, true); solids.push(hz ? [a, c - t / 2, b, c + t / 2] : [c - t / 2, a, c + t / 2, b]); }
-      if (k === 'g') { piece(hz, a, b, c, t, 7.6, H, m, false); garageDoor(hz, a, b, c, t); }
+      piece(hz, cur, a, c, t, 0, H, m); baseboard(hz, cur, a, c, t);
+      if (k === 'd') { piece(hz, a, b, c, t, 6.9, H, m); casing(hz, a, b, c, t, 6.9); doorLeaf(hz, a, b, c, t, side ?? 1, hinge ?? 0); }
+      if (k === 'o') { piece(hz, a, b, c, t, 8, H, m); casing(hz, a, b, c, t, 8); }
+      if (k === 'w') { piece(hz, a, b, c, t, 0, 3, m); piece(hz, a, b, c, t, 7, H, m); windowUnit(hz, a, b, c, t); baseboard(hz, a, b, c, t); }
+      if (k === 's') { piece(hz, a, b, c, t, 7, H, m); windowUnit(hz, a, b, c, t, 0, 7, true); }
+      if (k === 'g') { piece(hz, a, b, c, t, 7.6, H, m); garageDoor(hz, a, b, c, t); }
       cur = b;
     }
-    piece(hz, cur, a1, c, t, 0, H, m, true); baseboard(hz, cur, a1, c, t);
+    piece(hz, cur, a1, c, t, 0, H, m); baseboard(hz, cur, a1, c, t);
   }
 
-  // exterior
-  wall(0, 0, 25.5, 0, .5, [[5.5, 10.5, 's'], [13.4, 15.8, 'w'], [21.6, 24, 'w']], 1);
-  wall(0, 0, 0, 42, .5, [], 1);
-  wall(25.5, 0, 25.5, 37.2, .5, [[30, 33, 'w']], 1);
-  wall(19, 37.2, 25.5, 37.2, .5, [], 1);
-  wall(19, 37.2, 19, 42, .5, [[38.6, 41.4, 'd', -1, 1]], 1);
-  wall(0, 42, 19, 42, .5, [[11, 13.8, 'd', -1, 0]], 1);
-  // interior
-  wall(12.8, 0, 12.8, 10.5, .35);
-  wall(0, 10.5, 12.8, 10.5, .35, [[2.5, 9.5, 'o']]);
-  wall(12.8, 10.5, 12.8, 37.2, .35, [[11, 13.8, 'd', 1, 1], [21.5, 24.3, 'd', 1, 0]]);
-  wall(12.8, 10.5, 25.5, 10.5, .35, [[13, 15.3, 'o'], [20, 22.6, 'd', 1, 0]]);
-  wall(15.5, 10.5, 15.5, 16, .35, [[12.5, 14.8, 'd', 1, 1]]);
-  wall(12.8, 16, 19, 16, .35, [[16, 18, 'd', -1, 0]]);
-  wall(19, 10.5, 19, 18.3, .35);
-  wall(12.8, 18.3, 25.5, 18.3, .35);
-  wall(12.8, 26.7, 25.5, 26.7, .35);
-  wall(22.6, 26.7, 22.6, 29.2, .3); wall(22.6, 29.2, 25.5, 29.2, .3, [[22.9, 25.2, 'd', 1, 1]]);
-  wall(12.8, 37.2, 19, 37.2, .35, [[13.6, 16.4, 'd', -1, 0]]);
-  wall(0, 37, 4.5, 37, .35, [[1.1, 3.4, 'd', -1, 0]]); wall(4.5, 37, 4.5, 42, .35);
-  wall(5, 39.5, 10.2, 39.5, .3, [[5.3, 9.9, 'o']]); wall(10.2, 39.5, 10.2, 42, .3);
-  // garage
-  wall(-0.6, 42, -0.6, 63.5, .5, [], 1); wall(19.6, 42, 19.6, 63.5, .5, [], 1); wall(-0.6, 42, 0, 42, .5, [], 1); wall(19, 42, 19.6, 42, .5, [], 1);
-  wall(-0.6, 63.5, 19.6, 63.5, .5, [[1.2, 17.8, 'g']], 1);
+  for (const w of geo.walls) wall(...w);
 
   /* ---------- floors ---------- */
-  const oak = tex.oak(), carpet = tex.carpet(), tile = tex.tile(), conc = tex.concrete();
-  function floor(x, z, w, d, set, rep, o = {}) {
-    const t = repeated(set, w / rep, d / rep);
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial(Object.assign({ ...t, roughness: .8 }, o)));
-    // world-aligned UVs so textures line up between rooms
-    const uv = m.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, (x + uv.getX(i) * w) / w, (uv.getY(i) * d - z - d) / d);
-    m.rotation.x = -Math.PI / 2; m.position.set(x + w / 2, .01, z + d / 2); m.receiveShadow = true; scene.add(m); return m;
+  // one material per surface, with the pattern laid out in world feet so it runs through from room to room
+  const wide = v => new THREE.Vector2(v, v), base = new THREE.Group(); root.add(base);
+  const surf = (set, rep, o) => { const m = new THREE.MeshStandardMaterial({ ...repeated(set, 1), ...o }); own.push(m); return { m, rep }; };
+  const SURF = {
+    oak: surf(tex.oak(), 8, { roughness: 1, normalScale: wide(.6) }), carpet: surf(tex.carpet(), 3, { roughness: 1, normalScale: wide(.5) }),
+    tile: surf(tex.tile(), 4, { roughness: 1, normalScale: wide(.5) }), concrete: surf(tex.concrete(), 8, { color: 0xd8d6d0, roughness: .9 }),
+  };
+  function floor(x, z, w, d, kind, y = .01) {
+    const { m, rep } = SURF[kind], k = new THREE.Mesh(new THREE.PlaneGeometry(w, d), m), uv = k.geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (x + uv.getX(i) * w) / rep, (uv.getY(i) * d - z - d) / rep);
+    k.rotation.x = -Math.PI / 2; k.position.set(x + w / 2, y, z + d / 2); k.receiveShadow = true; base.add(k);
   }
-  const woodO = { roughness: 1, color: 0xffffff, normalScale: new THREE.Vector2(.6, .6) };
-  floor(0, 0, 12.8, 42, oak, 8, woodO);
-  floor(12.8, 37.2, 6.2, 4.8, oak, 8, woodO);
-  const carpO = { roughness: 1, normalScale: new THREE.Vector2(.5, .5) };
-  floor(12.8, 0, 12.7, 10.5, carpet, 3, carpO); floor(12.8, 10.5, 6.2, 5.5, carpet, 3, carpO); floor(12.8, 26.7, 12.7, 10.5, carpet, 3, carpO);
-  const tileO = { roughness: 1, normalScale: new THREE.Vector2(.5, .5) };
-  floor(19, 10.5, 6.5, 7.8, tile, 4, tileO); floor(12.8, 18.3, 12.7, 8.4, tile, 4, tileO); floor(12.8, 16, 6.2, 2.3, tile, 4, tileO);
-  floor(-0.6, 42, 20.2, 21.5, conc, 8, { color: 0xd8d6d0, roughness: .9 }); floor(3, -6, 9, 6, conc, 6, { roughness: .95 }); floor(19, 37.2, 6.5, 4.8, conc, 6, { roughness: .95 });
-
   // slab edge / foundation so the dollhouse reads as a solid model
-  const slab = box(scene, 27, .6, 65, 12.5, -.6, 31.2, mat(0x8c857c, { roughness: 1 })); slab.castShadow = false;
+  const slabM = mat(0x8c857c, { roughness: 1 }), slab = (w, d, x, z) => { box(base, w, .55, d, x, -.6, z, slabM).castShadow = false; };
+  if (ours) {
+    floor(0, 0, 12.8, 42, 'oak'); floor(12.8, 37.2, 6.2, 4.8, 'oak');
+    floor(12.8, 0, 12.7, 10.5, 'carpet'); floor(12.8, 10.5, 6.2, 5.5, 'carpet'); floor(12.8, 26.7, 12.7, 10.5, 'carpet');
+    floor(19, 10.5, 6.5, 7.8, 'tile'); floor(12.8, 18.3, 12.7, 8.4, 'tile'); floor(12.8, 16, 6.2, 2.3, 'tile');
+    floor(-.6, 42, 20.2, 21.5, 'concrete'); floor(3, -6, 9, 6, 'concrete'); floor(19, 37.2, 6.5, 4.8, 'concrete');
+    slab(27, 65, 12.5, 31.2);
+  } else for (const r of home.rooms) {
+    const w = roomW(r), d = roomD(r); floor(r.x0, r.z0, w, d, TYPES[r.type]?.floor || 'oak'); slab(w + .9, d + .9, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2);
+  }
 
   /* ---------- outdoors ---------- */
   const grass = repeated(tex.grass(), 30, 30);
   const ground = new THREE.Mesh(new THREE.CircleGeometry(160, 64), new THREE.MeshStandardMaterial({ ...grass, color: 0xa3ad92, roughness: 1, normalScale: new THREE.Vector2(.8, .8) }));
-  ground.rotation.x = -Math.PI / 2; ground.position.set(12, -.62, 30); ground.receiveShadow = true; outdoor.add(ground);
+  ground.rotation.x = -Math.PI / 2; ground.position.set((B.x0 + B.x1) / 2, -.62, (B.z0 + B.z1) / 2); ground.receiveShadow = true; outdoor.add(ground);
   const pathM = mat(0xb7b0a5, { roughness: .95 });
-  box(outdoor, 6.5, .06, 16, 19 + 3.25, -.6, 45, pathM).castShadow = false;    // front walk
-  box(outdoor, 17, .05, 18, 9.5, -.6, 72.5, mat(0x5d5c5a, { roughness: .9 })).castShadow = false; // driveway
+  const drive = mat(0x5d5c5a, { roughness: .9 });
+  if (ours) { box(outdoor, 6.5, .06, 16, 19 + 3.25, -.6, 45, pathM).castShadow = false; box(outdoor, 17, .05, 18, 9.5, -.6, 72.5, drive).castShadow = false; }
+  else for (const o of home.openings || []) { // a path from the front door, a driveway from the garage
+    if (!o.front && o.k !== 'g') continue; const L = o.front ? 14 : 20, w = o.b - o.a + (o.front ? 1 : .5), m = (o.a + o.b) / 2, mid = o.hz ? (B.z0 + B.z1) / 2 : (B.x0 + B.x1) / 2, c = o.c + (o.c > mid ? 1 : -1) * L / 2;
+    box(outdoor, o.hz ? w : L, .06, o.hz ? L : w, o.hz ? m : c, -.6, o.hz ? c : m, o.front ? pathM : drive).castShadow = false;
+  }
   // trees and shrubs
   setSeed(41);
   const trunkM = wood(0x5b4330), leafMs = [plantLeaf(0x4d7a3a), plantLeaf(0x5d8a43), plantLeaf(0x3f6b34)];
@@ -215,8 +183,14 @@ export function buildHouse(scene) {
     for (const [bx, bz] of [[1, .4], [-.8, .7], [.2, -1]]) tube(g, [[0, 4.5 * s, 0], [bx * 1.2 * s, 6.5 * s, bz * 1.2 * s], [bx * 2 * s, 8 * s, bz * 2 * s]], .12 * s, trunkM);
   }
   function shrub(x, z, s = 1) { const g = sub(outdoor, x, -.6, z); for (let i = 0; i < 7; i++) leaf(g, (.7 + rnd() * .45) * s, rnd() * 1.8 - .9, (.7 + rnd() * .6) * s, rnd() * 1.8 - .9, leafMs[i % 3]); }
-  for (const [x, z, s] of [[-14, 8, 1.3], [-12, 30, 1.1], [-16, 52, 1.4], [38, 6, 1.2], [40, 28, 1.5], [36, 56, 1.1], [4, -22, 1.2], [22, -20, 1.4], [-8, -14, 1], [33, -10, 1]]) tree(x, z, s);
-  for (const [x, z] of [[1.5, -2], [13.2, -1.6], [17, -1.4], [24, -1.6], [27, 4], [27, 14], [27, 24], [27, 34], [-2, 10], [-2, 24], [-2, 36], [23.5, 43.5]]) shrub(x, z);
+  if (!ours) { // trees in a loose ring around the house, shrubs along the walls that have no door
+    const cx = (B.x0 + B.x1) / 2, cz = (B.z0 + B.z1) / 2, hw = (B.x1 - B.x0) / 2, hd = (B.z1 - B.z0) / 2;
+    for (let i = 0; i < 10; i++) { const a = i / 10 * 6.28 + rnd() * .3; tree(cx + Math.cos(a) * (hw * 1.2 + 14), cz + Math.sin(a) * (hd * 1.2 + 14), 1 + rnd() * .5); }
+    for (const [x0, z0, x1, z1] of segs) { const hz = z0 === z1, c = hz ? z0 : x0, lo = hz ? B.z0 : B.x0, hi = hz ? B.z1 : B.x1, L = (x1 - x0) + (z1 - z0), out = Math.abs(c - lo) < .4 ? -2.2 : Math.abs(c - hi) < .4 ? 2.2 : 0; if (out && L > 5) shrub((x0 + x1) / 2 + (hz ? 0 : out), (z0 + z1) / 2 + (hz ? out : 0), .8); }
+  }
+  if (ours) for (const [x, z, s] of [[-14, 8, 1.3], [-12, 30, 1.1], [-16, 52, 1.4], [38, 6, 1.2], [40, 28, 1.5], [36, 56, 1.1], [4, -22, 1.2], [22, -20, 1.4], [-8, -14, 1], [33, -10, 1]]) tree(x, z, s);
+  if (ours) for (const [x, z] of [[1.5, -2], [13.2, -1.6], [17, -1.4], [24, -1.6], [27, 4], [27, 14], [27, 24], [27, 34], [-2, 10], [-2, 24], [-2, 36], [23.5, 43.5]]) shrub(x, z);
+  if (ours) {
   // fence around the patio
   const fenceM = wood(0x8a6d50, .2);
   for (let x = 0; x <= 25.5; x += .55) box(outdoor, .45, 5, .12, x, -.6, -8, fenceM).castShadow = true;
@@ -226,13 +200,80 @@ export function buildHouse(scene) {
   { const g = sub(outdoor, 7.5, 0, -3.2); cyl(g, 1.3, 1.3, .08, 0, 2.3, 0, patM); cyl(g, .07, .07, 2.3, 0, 0, 0, patM);
     for (const a of [0, 2.1, 4.2]) { const c = sub(g, Math.cos(a) * 2.1, 0, Math.sin(a) * 2.1, -a - Math.PI / 2); rbox(c, 1.5, .15, 1.4, 0, 1.4, 0, patM, .03); rbox(c, 1.5, 1.4, .12, 0, 1.5, -.65, patM, .03); for (const [lx, lz] of [[-.65, -.6], [.65, -.6], [-.65, .6], [.65, .6]]) box(c, .08, 1.4, .08, lx, 0, lz, patM); }
     sph(g, .9, 0, 7.6, 0, mat(0xe7dcc8, { roughness: .9, side: THREE.DoubleSide })).scale.set(2.6, .35, 2.6); cyl(g, .04, .04, 5.4, 0, 2.3, 0, patM); }
+  }
 
   /* ---------- ceiling ---------- */
   const ceilM = mat(0xf7f4ee, { roughness: .95, side: THREE.BackSide, emissive: 0x4a4744 });
-  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(26.5, 64.5), ceilM); ceil.rotation.x = -Math.PI / 2; ceil.position.set(12.4, H, 31); ceiling.add(ceil);
+  const ceil = (w, d, x, z) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), ceilM); m.rotation.x = -Math.PI / 2; m.position.set(x, H, z); ceiling.add(m); };
+  if (ours) ceil(26.5, 64.5, 12.4, 31); else for (const r of home.rooms) if (!TYPES[r.type]?.bare) ceil(roomW(r) + .4, roomD(r) + .4, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2);
+  // recessed lights
+  const downM = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2d6, emissiveIntensity: .15 }); own.push(downM); night.push([downM, .15, 2.5]);
+  const down = (x, z) => { cyl(ceiling, .3, .3, .03, x, H - .03, z, downM, 24).castShadow = false; };
+  if (ours) for (const [x, z] of [[3, 29], [9, 29], [3, 34], [9, 34], [3, 22], [9, 22], [6, 4], [16, 39.5], [19, 32], [22, 14], [19, 22]]) down(x, z);
+  else for (const r of home.rooms) if (!TYPES[r.type]?.bare) { const nx = Math.max(1, Math.round(roomW(r) / 8)), nz = Math.max(1, Math.round(roomD(r) / 8)); for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) down(r.x0 + (i + .5) * roomW(r) / nx, r.z0 + (j + .5) * roomD(r) / nz); }
 
-  /* ---------- fixtures ---------- */
-  const f = fixtures;
+  /* ---------- our own fixtures ---------- */
+  if (ours) ourFixtures(fixtures, ceiling, night);
+
+  /* ---------- labels ---------- */
+  const labels = new THREE.Group(); root.add(labels);
+  const text = (w, h, draw, y, order) => {
+    const cv = document.createElement('canvas'); cv.width = 768; cv.height = Math.round(768 * h / w); draw(cv.getContext('2d'), cv.width, cv.height);
+    const tt = new THREE.CanvasTexture(cv); tt.colorSpace = THREE.SRGBColorSpace; tt.anisotropy = 8; own.push(tt);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tt, transparent: true, depthWrite: false, toneMapped: false }));
+    m.rotation.x = -Math.PI / 2; m.position.y = y; m.renderOrder = order; return m;
+  };
+  const ft = v => `${Math.round(v)} ft`;
+  spots.forEach((r, i) => {
+    const w = r.s || 6, room = ours ? null : home.rooms[i];
+    const m = text(w, w * (room ? .3 : .1875), (g, W, h) => {
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(35,26,21,.62)';
+      let px = 69; g.font = `600 ${px}px "DM Sans", system-ui, sans-serif`; const tw = g.measureText(r.n).width; if (tw > W * .94) { px *= W * .94 / tw; g.font = `600 ${px}px "DM Sans", system-ui, sans-serif`; }
+      g.fillText(r.n, W / 2, room ? h * .34 : h * .52);
+      if (room) { g.font = '500 50px "DM Sans", system-ui, sans-serif'; g.fillStyle = 'rgba(35,26,21,.5)'; g.fillText(`${ft(roomW(room))} × ${ft(roomD(room))}`, W / 2, h * .76); }
+    }, .06, 2);
+    m.position.x = r.x; m.position.z = r.z; labels.add(m);
+  });
+
+  /* ---------- bagua overlay ---------- */
+  const bagua = new THREE.Group(); bagua.visible = false; root.add(bagua);
+  for (const f of geo.floors) if (f.area > 80) ZONES.forEach(([n, e, c], i) => {
+    const q = zoneRect(f, i), w = q.x1 - q.x0, d = q.z1 - q.z0, x = (q.x0 + q.x1) / 2, z = (q.z0 + q.z1) / 2, tw = Math.min(6, w * .92);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w - .15, d - .15), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: .32, depthWrite: false, toneMapped: false }));
+    m.rotation.x = -Math.PI / 2; m.position.set(x, .08, z); m.renderOrder = 1; bagua.add(m);
+    const l = text(tw, tw * .3125, (g, W, h) => {
+      g.textAlign = 'center'; g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 10;
+      g.font = '700 81px "DM Sans", sans-serif'; g.strokeText(n, W / 2, h * .44); g.fillText(n, W / 2, h * .44); g.font = '500 57px "DM Sans", sans-serif'; g.strokeText(e, W / 2, h * .8); g.fillText(e, W / 2, h * .8);
+    }, .1, 3);
+    l.position.x = x; l.position.z = z; bagua.add(l);
+  });
+
+  /* ---------- merge, and the low-walls version ---------- */
+  const build = cut => {
+    const g = new THREE.Group();
+    for (const p of pieces) {
+      const y1 = Math.min(p.y1, cut), L = p.b - p.a, mid = (p.a + p.b) / 2; if (y1 <= p.y0 + .01) continue;
+      const m = new THREE.Mesh(unit, wallMats(p.m)); m.castShadow = m.receiveShadow = true;
+      m.scale.set(p.hz ? L : p.t, y1 - p.y0, p.hz ? p.t : L); m.position.set(p.hz ? mid : p.c, (p.y0 + y1) / 2, p.hz ? p.c : mid); g.add(m);
+    }
+    return bake(g);
+  };
+  const full = build(H), low = build(LOW); low.visible = false; root.add(full, low);
+  // cabinets, shelves and hanging clothes that sit wholly above the cut go with the high parts
+  fixtures.updateMatrixWorld(true); const bb = new THREE.Box3();
+  fixtures.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; if (!o.userData.pendant && bb.setFromObject(o).min.y >= LOW) o.userData.high = 1; });
+  const swap = g => { const b = bake(g, o => o.userData.high ? 'high' : ''); root.remove(g); root.add(b); return b; };
+  const trim = swap(walls), fix = swap(fixtures), roof = swap(ceiling), yard = swap(outdoor), floors = swap(base);
+  const high = [...trim.children, ...fix.children].filter(o => o.userData.tag === 'high');
+  function setCut(cut) { full.visible = !cut; low.visible = !!cut; for (const o of high) o.visible = !cut; }
+  function dispose() {
+    scene.remove(root); root.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); own.forEach(o => o.dispose());
+  }
+  return { home, geo, spots, root, full, low, ceiling: roof, outdoor: yard, fixtures: fix, floors, labels, bagua, solids, segs, setCut, night, dispose, bounds: B };
+}
+
+/* ---------- our kitchen, baths, laundry, closets and fans ---------- */
+function ourFixtures(f, ceiling, night) {
   const cabM = lacquer(0x2b2622, .45), cabDoorM = lacquer(0x332d28, .4);
   const quartz = new THREE.MeshPhysicalMaterial({ color: 0xe9e4dc, roughness: .22, clearcoat: .6, clearcoatRoughness: .2 });
   const ss = metal(0xc4c8cc, .28), pull = metal(0xb7a98c, .3), blackM = lacquer(0x141414, .3);
@@ -313,7 +354,7 @@ export function buildHouse(scene) {
     tube(g, [[0, 2.82, -.65], [0, 3.4, -.65], [0, 3.5, -.45], [0, 3.35, -.3]], .04, chrome());
     if (mirrorOnWall) { rbox(g, w - .4, 2.8, .06, 0, 3.8, -.88, mirror(), .03); rbox(g, w - .2, 3, .04, 0, 3.7, -.91, mat(0x2a2522), .03); }
     // vanity light bar
-    const lb = rbox(g, w * .6, .25, .25, 0, 6.85, -.8, mat(0xfff8ec, { emissive: 0xfff0d6, emissiveIntensity: .25 }), .08); lb.userData.vanityLight = 1;
+    const lb = rbox(g, w * .6, .25, .25, 0, 6.85, -.8, mat(0xfff8ec, { emissive: 0xfff0d6, emissiveIntensity: .25 }), .08); night.push([lb.material, .25, 2]);
   }
   vanity(15.1, 19.2, 4.6, 0);
   vanity(24.5, 13.2, 4.4, -Math.PI / 2);
@@ -371,57 +412,6 @@ export function buildHouse(scene) {
     const g = sub(ceiling, x, H, z), fm = metal(0x2c2c2c, .45), bm = wood(0x5a4535, .4);
     cyl(g, .05, .05, .8, 0, -.8, 0, fm, 8); lathe(g, [[0, 0], [.4, .02], [.42, .2], [.3, .4], [0, .4]], 0, -1.2, 0, fm);
     for (let i = 0; i < 5; i++) { const b = rbox(g, 2.1, .04, .45, 0, -1, 0, bm, .02); b.position.set(Math.cos(i * 1.2566) * 1.25, -.97, Math.sin(i * 1.2566) * 1.25); b.rotation.y = -i * 1.2566; }
-    const bowl = sph(g, .32, 0, -1.25, 0, mat(0xfff7e8, { emissive: 0xfff0d6, emissiveIntensity: .1 })); bowl.scale.y = .5; bowl.userData.down = 1;
+    const bowl = sph(g, .32, 0, -1.25, 0, mat(0xfff7e8, { emissive: 0xfff0d6, emissiveIntensity: .1 })); bowl.scale.y = .5; night.push([bowl.material, .15, 2.5]);
   }
-  // recessed lights
-  for (const [x, z] of [[3, 29], [9, 29], [3, 34], [9, 34], [3, 22], [9, 22], [6, 4], [16, 39.5], [19, 32], [22, 14], [19, 22]]) {
-    const m = cyl(ceiling, .3, .3, .03, x, H - .03, z, new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2d6, emissiveIntensity: .2 }), 24);
-    m.userData.down = 1; downlights.push([x, z]);
-  }
-  fixtures.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  solids.push([0, 27.8, 2.2, 37], [5, 29.5, 8.5, 35], [5.3, 39.6, 10, 42], [22.9, 18.5, 25.5, 23.5], [12.8, 18.3, 17.4, 20.1], [13, 16.2, 18.7, 18.3]);
-
-  /* ---------- labels ---------- */
-  const labels = new THREE.Group(); scene.add(labels);
-  for (const r of ROOMS) {
-    const w = r.s || 6, cv = document.createElement('canvas'); cv.width = 1024; cv.height = 192;
-    const g = cv.getContext('2d'); g.font = '600 92px "DM Sans", system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = 'rgba(35,26,21,.62)'; g.fillText(r.n, 512, 100);
-    const tt = new THREE.CanvasTexture(cv); tt.colorSpace = THREE.SRGBColorSpace; tt.anisotropy = 8;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 192 / 1024), new THREE.MeshBasicMaterial({ map: tt, transparent: true, depthWrite: false, toneMapped: false }));
-    m.rotation.x = -Math.PI / 2; m.position.set(r.x, .06, r.z); m.renderOrder = 2; labels.add(m);
-  }
-
-  /* ---------- bagua overlay ---------- */
-  const bagua = new THREE.Group(); bagua.visible = false; scene.add(bagua);
-  const ZW = 25.5 / 3, ZD = 42 / 3;
-  ZONES.forEach(([n, e, c], i) => {
-    const col = i % 3, row = i / 3 | 0;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(ZW - .15, ZD - .15), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: .32, depthWrite: false, toneMapped: false }));
-    m.rotation.x = -Math.PI / 2; m.position.set(col * ZW + ZW / 2, .08, row * ZD + ZD / 2); m.renderOrder = 1; bagua.add(m);
-    const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 320; const g = cv.getContext('2d'); g.textAlign = 'center';
-    g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 14; g.font = '700 108px "DM Sans", sans-serif'; g.strokeText(n, 512, 140); g.fillText(n, 512, 140);
-    g.font = '500 76px "DM Sans", sans-serif'; g.strokeText(e, 512, 256); g.fillText(e, 512, 256);
-    const tt = new THREE.CanvasTexture(cv); tt.colorSpace = THREE.SRGBColorSpace;
-    const l = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.9), new THREE.MeshBasicMaterial({ map: tt, transparent: true, depthWrite: false, toneMapped: false }));
-    l.rotation.x = -Math.PI / 2; l.position.set(col * ZW + ZW / 2, .1, row * ZD + ZD / 2); l.renderOrder = 3; bagua.add(l);
-  });
-
-  /* ---------- low walls ---------- */
-  function setCut(cut) {
-    for (const p of pieces) {
-      const y1 = Math.min(p.y1, cut ?? H);
-      p.m.visible = y1 > p.y0 + .01;
-      if (p.m.visible) { p.m.scale.y = y1 - p.y0; p.m.position.y = (p.y0 + y1) / 2; }
-    }
-    for (const d of decor) d.visible = !cut || d.userData.top <= cut + .01;
-    // fixtures that sit wholly above the cut (wall cabinets, high shelves, hanging clothes) are hidden too
-    if (!fixtures.userData.minY) { fixtures.updateMatrixWorld(true); fixtures.traverse(o => { if (o.isMesh) o.userData.minY = new THREE.Box3().setFromObject(o).min.y; }); fixtures.userData.minY = 1; }
-    fixtures.traverse(o => { if (o.isMesh) o.visible = !cut || o.userData.minY < cut || o.userData.pendant; });
-  }
-
-  return { walls, fixtures, ceiling, outdoor, labels, bagua, solids, segs, ground, setCut, downlights };
 }
-
-export const ZONES = [['Wealth', 'Wood · purple', 0x7b4fa0], ['Fame', 'Fire · red', 0xc8402f], ['Relationships', 'Earth · pink', 0xe48aa0], ['Family', 'Wood · green', 0x3f8a4a], ['Health', 'Earth · yellow', 0xd4a73c], ['Children', 'Metal · white', 0xbfc3c9], ['Knowledge', 'Earth · blue', 0x3d6fb0], ['Career', 'Water · black', 0x20354a], ['Helpful people', 'Metal · grey', 0x8d8f95]];
-export const zoneOf = (x, z) => x < 0 || x > 25.5 || z < 0 || z > 42 ? -1 : Math.min(2, x / (25.5 / 3) | 0) + 3 * Math.min(2, z / 14 | 0);
